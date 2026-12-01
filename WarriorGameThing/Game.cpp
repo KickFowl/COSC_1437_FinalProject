@@ -3,10 +3,15 @@
 void Game::pollEvents(EventHandle& hndl)
 {
 	if (!hndl.getAllEventofType(Events::ESCAPE).empty()) {
-		hndl.listEvents();
 		running = false;
 	}
 
-	eventPtr mouseMovement = hndl.getFirstofType(Events::MOUSE_MOVE);
+	Event mouseMovement = hndl.getFirstofType(Events::MOUSE_MOVE);
+	if (mouseMovement)
+	{
+		std::cout << mouseMovement->currentLife << std::endl;
+	}
+	else std::cout << "Found nullptr" << std::endl;
 
+	hndl.listEvents();
 }

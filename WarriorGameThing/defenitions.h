@@ -52,7 +52,7 @@ inline std::wstring boolToWstring(bool item)
 	return (item) ? L"True" : L"False";
 }
 
-struct Event
+struct EVENT
 {
 	Events type = Events::EMPTY;
 	bool immortal = false;
@@ -63,7 +63,7 @@ struct Event
 	ENTITY_ID target = NULL;
 	bool force = false;
 
-	virtual ~Event() = default;
+	virtual ~EVENT() = default;
 
 	virtual void print()
 	{
@@ -79,17 +79,17 @@ struct Event
 };
 
 template <typename METADATA>
-struct MetaEvent : public Event {
+struct MetaEvent : public EVENT {
 	METADATA metadata;
 
 	MetaEvent(METADATA c) : metadata(c) {};
 
 	void print() override
 	{
-		Event::print();
+		EVENT::print();
 
 		OutputDebugString(L"\nHas Metadata\n\n");
 	}
 };
 
-using eventPtr = Event*;
+using Event = EVENT*;

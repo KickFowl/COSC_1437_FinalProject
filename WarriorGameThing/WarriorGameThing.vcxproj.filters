@@ -31,6 +31,9 @@
     <Filter Include="Header Files\Entities">
       <UniqueIdentifier>{db14e432-9363-47b8-a96b-20fa66420a35}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Resource Files\ASCII_ART">
+      <UniqueIdentifier>{11571955-0dc8-45b8-9676-a0dce84cb76c}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Main.cpp">
@@ -94,5 +97,10 @@
     <None Include="ClassDiagram.cd">
       <Filter>Source Files</Filter>
     </None>
+  </ItemGroup>
+  <ItemGroup>
+    <Text Include="PeanutButter.txt">
+      <Filter>Resource Files\ASCII_ART</Filter>
+    </Text>
   </ItemGroup>
 </Project>

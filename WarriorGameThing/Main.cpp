@@ -1,14 +1,21 @@
 // WarriorGameThing.cpp : This file contains the 'main' function. Program execution begins and ends there.
 //
 
+#include <algorithm>
 #include <string>
 #include <iostream>
+#include <stdio.h>
+#include <fstream>
+#include <conio.h>
+#include <filesystem>
 
 #include "InputManager.h"
 #include "EventHandle.h"
 #include "defenitions.h"
 #include "DisplayEngine.h"
 #include "Game.h"
+
+namespace fs = std::filesystem;
 
 //void beforeMakingGameClassToHandleAllLogic()
 //{
@@ -42,26 +49,50 @@
 //	
 //}
 
-EventHandle hndl;
-DisplayEngine canvas;
-InputManager input(hndl);
-Game game;
-
-struct payload
+int main(int argc, char* argv[])
 {
-	int x = 5;
-	int y = 10;
+    bool isConhost = (argc > 1 && std::string(argv[1]) == "--conhost");
 
-	std::string text = "Fuck You!!!";
-};
+    // Always relaunch inside standalone conhost.exe on first run
+    if (!isConhost)
+    {
+        wchar_t exePath[MAX_PATH];
+        GetModuleFileNameW(NULL, exePath, MAX_PATH);
 
-int main()
-{
-	while (game.isRunning())
-	{
-		input.poll();
-		game.pollEvents(hndl);
+        std::wstring cmdLine = L"conhost.exe \"";
+        cmdLine += exePath;
+        cmdLine += L"\" --conhost";
 
-		hndl.ageEvents();
-	}
+        STARTUPINFOW si = { 0 };
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi = { 0 };
+
+        // DETACHED_PROCESS prevents it from inheriting the Windows Terminal window
+        if (CreateProcessW(NULL, &cmdLine[0], NULL, NULL, FALSE, DETACHED_PROCESS, NULL, NULL, &si, &pi))
+        {
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+            return 0;
+        }
+    }
+
+    EventHandle hndl;
+    Game game;
+    DisplayEngine graphics;
+
+    std::vector<sprite> PeanutAnim = graphics.bakeTxtAnim("C://Users//Timothy//OneDrive//Pictures//PeanutButter_ASCII_Anim");
+
+    while (true)
+    {
+        for (sprite i : PeanutAnim)
+        {
+            graphics.writeSpriteToBuffer(i);
+            Sleep(120);
+            graphics.swapBuffers();
+        }
+    }
+
+
+    _getch();
+    return 0;
 }

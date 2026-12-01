@@ -1,19 +1,18 @@
 #include "EventHandle.h"
 
-
-void EventHandle::killSlot(eventPtr slot)
+void EventHandle::killSlot(Event slot)
 {
 	delete slot;
 	slot = nullptr;
 }
 
-eventPtr EventHandle::addEvent()
+Event EventHandle::addEvent()
 {
 	//Looks for an empty slot
 	auto it = std::find(eventStack.begin(), eventStack.end(), nullptr);
 
 	//Allocate memory
-	eventPtr newEvent = new Event();
+	Event newEvent = new EVENT();
 
 	if (it != eventStack.end())
 	{
@@ -29,7 +28,7 @@ eventPtr EventHandle::addEvent()
 
 void EventHandle::ageEvents()
 {
-	for (eventPtr& slot : eventStack)
+	for (Event& slot : eventStack)
 	{
 		if (slot == nullptr || slot->immortal) continue;
 
@@ -38,7 +37,7 @@ void EventHandle::ageEvents()
 	}
 }
 
-bool EventHandle::killEvent(eventPtr ptr)
+bool EventHandle::killEvent(Event ptr)
 {
 	auto it = std::find(eventStack.begin(), eventStack.end(), ptr);
 	if (*it)
@@ -51,7 +50,7 @@ bool EventHandle::killEvent(eventPtr ptr)
 
 void EventHandle::clearEvents()
 {
-	for (eventPtr i : eventStack)
+	for (Event i : eventStack)
 	{
 		delete i;
 	}
@@ -60,22 +59,22 @@ void EventHandle::clearEvents()
 
 void EventHandle::listEvents()
 {
-	for (eventPtr i : eventStack)
+	for (Event i : eventStack)
 	{
 		if(i) i->print();
 	}
 }
 
-void EventHandle::printEvent(eventPtr event)
+void EventHandle::printEvent(Event event)
 {
 	event->print();
 }
 
-std::vector<eventPtr> EventHandle::getAllEventofType(const Events Type) const
+std::vector<Event> EventHandle::getAllEventofType(const Events Type) const
 {
-	std::vector<eventPtr> list;
+	std::vector<Event> list;
 
-	for (eventPtr i : eventStack)
+	for (Event i : eventStack)
 	{
 		if (i != nullptr && i->type == Type) list.push_back(i);
 	}
@@ -83,12 +82,11 @@ std::vector<eventPtr> EventHandle::getAllEventofType(const Events Type) const
 	return list;
 }
 
-eventPtr EventHandle::getFirstofType(const Events Type) const
+Event EventHandle::getFirstofType(const Events Type) const
 {
-	for (eventPtr i : eventStack)
-	{
-		if (i && i->type == Type) return i;
-	}
+	auto it = std::find_if(eventStack.begin(), eventStack.end(), [Type](const Event U) { return U->type == Type; });
+	if (it == eventStack.end()) return nullptr;
+	else return *it;
 }
 
 EventHandle::~EventHandle()
