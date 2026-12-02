@@ -34,6 +34,9 @@
     <Filter Include="Resource Files\ASCII_ART">
       <UniqueIdentifier>{11571955-0dc8-45b8-9676-a0dce84cb76c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Resource Files\ASCII_ANIM">
+      <UniqueIdentifier>{c5e44e6f-4e54-4470-a046-200666af355a}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Main.cpp">

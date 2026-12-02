@@ -44,15 +44,25 @@ DisplayEngine::DisplayEngine()
     resizeFont(BufferOne);
     setFullscreen(BufferOne);
 
-    // 2. Read BufferOne's actual fullscreen dimensions
+    // 2. Get the exact visible fullscreen dimensions from srWindow
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     GetConsoleScreenBufferInfo(BufferOne, &csbi);
+
+    COORD exactSize;
+    exactSize.X = csbi.srWindow.Right - csbi.srWindow.Left + 1;
+    exactSize.Y = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
+
+    SMALL_RECT exactWindow = { 0, 0, static_cast<SHORT>(exactSize.X - 1), static_cast<SHORT>(exactSize.Y - 1) };
+
+    // Clamp BufferOne's buffer size to remove its scrollbar
+    SetConsoleScreenBufferSize(BufferOne, exactSize);
+    SetConsoleWindowInfo(BufferOne, TRUE, &exactWindow);
 
     // 3. Apply the exact same font, buffer size, and window size to BufferTwo
     SetConsoleActiveScreenBuffer(BufferTwo);
     resizeFont(BufferTwo);
-    SetConsoleScreenBufferSize(BufferTwo, csbi.dwSize);
-    SetConsoleWindowInfo(BufferTwo, TRUE, &csbi.srWindow);
+    SetConsoleScreenBufferSize(BufferTwo, exactSize);
+    SetConsoleWindowInfo(BufferTwo, TRUE, &exactWindow);
 
     // 4. Start with BufferOne visible and BufferTwo as the hidden back buffer
     SetConsoleActiveScreenBuffer(BufferOne);

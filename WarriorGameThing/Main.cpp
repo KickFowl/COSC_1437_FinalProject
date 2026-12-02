@@ -80,14 +80,14 @@ int main(int argc, char* argv[])
     Game game;
     DisplayEngine graphics;
 
-    std::vector<sprite> PeanutAnim = graphics.bakeTxtAnim("C://Users//Timothy//OneDrive//Pictures//PeanutButter_ASCII_Anim");
+    std::vector<sprite> PeanutAnim = graphics.bakeTxtAnim("PeanutButter_ASCII_Anim");
 
     while (true)
     {
         for (sprite i : PeanutAnim)
         {
             graphics.writeSpriteToBuffer(i);
-            Sleep(120);
+            Sleep(60);
             graphics.swapBuffers();
         }
     }
