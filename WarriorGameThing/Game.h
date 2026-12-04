@@ -8,6 +8,7 @@
 #include "EventHandle.h"
 #include "Entity.h"
 #include "RNG.h"
+#include "DisplayEngine.h"
 
 
 //TODO: Turn this into a full on state mechine
@@ -15,7 +16,7 @@
 //determain states based on events
 class Game
 {
-
+	std::vector<map*> levels;
 	bool running = true;
 public:
 	Game() = default; // default constructor
@@ -23,5 +24,11 @@ public:
 	inline bool isRunning() const { return running; }
 
 	void pollEvents(EventHandle& hndl);
+
+	void mapExplore();
+	void combat();
+
+	void setLevel();
 	
+
 };

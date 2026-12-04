@@ -17,6 +17,10 @@ struct sprite {
     size_t width, height;
 };
 
+struct map {
+    std::vector<CHAR_INFO> data;
+};
+
 class DisplayEngine {
 private:
     std::wstring utf8ToWide(const std::string& str);

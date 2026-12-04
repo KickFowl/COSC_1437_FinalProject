@@ -37,6 +37,18 @@
     <Filter Include="Resource Files\ASCII_ANIM">
       <UniqueIdentifier>{c5e44e6f-4e54-4470-a046-200666af355a}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Resource Files\Levels">
+      <UniqueIdentifier>{8b2ab64b-ce10-463a-ad80-4c625d79a81c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resource Files\ASCII_ART\Static_Textures">
+      <UniqueIdentifier>{7684b086-c647-407a-b6de-3b268908afca}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resource Files\ASCII_ART\Anim_Textures">
+      <UniqueIdentifier>{129bfba1-c6ef-4a01-8b74-d4f0e1fff303}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resource Files\ASCII_ART\Tile_Sets">
+      <UniqueIdentifier>{183b411e-406c-4ffd-b622-1bef835e405f}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Main.cpp">
@@ -104,6 +116,15 @@
   <ItemGroup>
     <Text Include="PeanutButter.txt">
       <Filter>Resource Files\ASCII_ART</Filter>
+    </Text>
+    <Text Include="Goals.txt">
+      <Filter>Source Files</Filter>
+    </Text>
+    <Text Include="Level_One.txt">
+      <Filter>Resource Files\Levels</Filter>
+    </Text>
+    <Text Include="Stone_Dungeon_Tileset.txt">
+      <Filter>Resource Files\ASCII_ART\Tile_Sets</Filter>
     </Text>
   </ItemGroup>
 </Project>

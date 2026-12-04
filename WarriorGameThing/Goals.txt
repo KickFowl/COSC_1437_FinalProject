@@ -1,0 +1,9 @@
+Create the game logic
+	-Door
+	-map desplay
+	-combat screen
+	-monster clash
+Create the map
+Make and add Character and monster sprites
+Make the battle logic
+Make clickable buttons
