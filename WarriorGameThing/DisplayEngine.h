@@ -64,6 +64,25 @@ public:
         SHORT originY = 0
     );
 
+    void writeSpriteTransparent(const sprite& output, SHORT x, SHORT y);
+
+    bool loadLayeredLevelFromTxt(
+        const std::string& levelPath,
+        std::vector<std::string>& groundGrid,
+        std::vector<std::string>& objectGrid
+    );
+
+    void drawObjects(
+        const std::vector<std::string>& objectGrid,
+        const std::unordered_map<char, sprite>& objectLegend,
+        size_t tileWidth,
+        size_t tileHeight,
+        SHORT originX = 0,
+        SHORT originY = 0
+    );
+
+    sprite extractSpriteRegion(const sprite& sheet, size_t x, size_t y, size_t w, size_t h);
+
     std::vector <sprite> bakeTxtAnim(std::string path);
     void playTxtAnim(std::vector<sprite>* anim);
 };

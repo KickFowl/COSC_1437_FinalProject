@@ -19,23 +19,54 @@ namespace {
 
 sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path)
 {
-    std::ifstream infile(path);
+    std::ifstream infile(path, std::ios::binary);
     if (!infile.is_open()) {
-        return sprite{};
-    }
-
-    size_t width = 0;
-    size_t height = 0;
-    if (!(infile >> width >> height) || width == 0 || height == 0) {
+        OutputDebugStringA(("Tileset error: failed to open " + path + "\n").c_str());
         return sprite{};
     }
 
     std::string line;
-    std::getline(infile, line); // consume remainder of header line
-
-    if (!std::getline(infile, line)) return sprite{};
+    if (!std::getline(infile, line)) {
+        OutputDebugStringA("Tileset error: empty file\n");
+        return sprite{};
+    }
     stripCR(line);
-    if (line != "[CHARS]") return sprite{};
+
+    // Strip UTF-8 BOM if present (0xEF 0xBB 0xBF)
+    if (line.size() >= 3 &&
+        static_cast<unsigned char>(line[0]) == 0xEF &&
+        static_cast<unsigned char>(line[1]) == 0xBB &&
+        static_cast<unsigned char>(line[2]) == 0xBF) {
+        line.erase(0, 3);
+    }
+
+    size_t width = 0;
+    size_t height = 0;
+    {
+        std::istringstream header(line);
+        if (!(header >> width >> height) || width == 0 || height == 0) {
+            OutputDebugStringA(("Tileset error: bad dimensions header: " + line + "\n").c_str());
+            return sprite{};
+        }
+    }
+
+    auto readNonEmptyHeader = [&](const char* expected) -> bool {
+        while (std::getline(infile, line)) {
+            stripCR(line);
+            while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) {
+                line.pop_back();
+            }
+            if (!line.empty()) {
+                if (line == expected) return true;
+                OutputDebugStringA(("Tileset error: expected " + std::string(expected) + ", got: " + line + "\n").c_str());
+                return false;
+            }
+        }
+        OutputDebugStringA(("Tileset error: EOF before " + std::string(expected) + "\n").c_str());
+        return false;
+        };
+
+    if (!readNonEmptyHeader("[CHARS]")) return sprite{};
 
     CHAR_INFO emptyCell{};
     emptyCell.Char.UnicodeChar = L' ';
@@ -44,26 +75,37 @@ sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path)
     std::vector<CHAR_INFO> buffer(width * height, emptyCell);
 
     for (size_t y = 0; y < height; ++y) {
-        if (!std::getline(infile, line)) return sprite{};
-        stripCR(line);
-        size_t copyLen = (line.size() < width) ? line.size() : width;
-        for (size_t x = 0; x < copyLen; ++x) {
-            buffer[y * width + x].Char.UnicodeChar =
-                static_cast<WCHAR>(static_cast<unsigned char>(line[x]));
+        if (!std::getline(infile, line)) {
+            OutputDebugStringA(("Tileset error: EOF in [CHARS] at row " + std::to_string(y) + "\n").c_str());
+            return sprite{};
         }
-    }
-
-    if (!std::getline(infile, line)) return sprite{};
-    stripCR(line);
-    if (line != "[ATTRIBUTES]") return sprite{};
-
-    for (size_t y = 0; y < height; ++y) {
-        if (!std::getline(infile, line)) return sprite{};
         stripCR(line);
         std::wstring wline = utf8ToWide(line);
         size_t copyLen = (wline.size() < width) ? wline.size() : width;
         for (size_t x = 0; x < copyLen; ++x) {
             buffer[y * width + x].Char.UnicodeChar = wline[x];
+        }
+    }
+
+    if (!readNonEmptyHeader("[ATTRIBUTES]")) return sprite{};
+
+    for (size_t y = 0; y < height; ++y) {
+        if (!std::getline(infile, line)) {
+            OutputDebugStringA(("Tileset error: EOF in [ATTRIBUTES] at row " + std::to_string(y) + "\n").c_str());
+            return sprite{};
+        }
+        stripCR(line);
+        if (line.size() < width * 2) {
+            OutputDebugStringA(("Tileset error: short [ATTRIBUTES] row " + std::to_string(y) + "\n").c_str());
+            return sprite{};
+        }
+        for (size_t x = 0; x < width; ++x) {
+            uint8_t hi = 0, lo = 0;
+            if (!hexCharToNibble(line[x * 2], hi) || !hexCharToNibble(line[x * 2 + 1], lo)) {
+                OutputDebugStringA(("Tileset error: bad hex at row " + std::to_string(y) + "\n").c_str());
+                return sprite{};
+            }
+            buffer[y * width + x].Attributes = static_cast<WORD>((hi << 4) | lo);
         }
     }
 
@@ -374,4 +416,138 @@ void DisplayEngine::drawLevel(
             writeSpriteToBuffer(it->second, drawX, drawY);
         }
     }
+}
+
+void DisplayEngine::writeSpriteTransparent(const sprite& output, SHORT x, SHORT y)
+{
+    if (output.data.empty() || output.width == 0 || output.height == 0) {
+        return;
+    }
+
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    if (!GetConsoleScreenBufferInfo(BackBuffer, &csbi)) {
+        return;
+    }
+
+    int maxW = csbi.srWindow.Right - csbi.srWindow.Left + 1;
+    int maxH = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
+    int spriteW = static_cast<int>(output.width);
+    int spriteH = static_cast<int>(output.height);
+
+    if (x >= maxW || y >= maxH || x + spriteW <= 0 || y + spriteH <= 0) {
+        return;
+    }
+
+    SHORT srcX = (x < 0) ? static_cast<SHORT>(-x) : 0;
+    SHORT srcY = (y < 0) ? static_cast<SHORT>(-y) : 0;
+
+    SHORT dstLeft = (x < 0) ? 0 : x;
+    SHORT dstTop = (y < 0) ? 0 : y;
+    SHORT dstRight = static_cast<SHORT>((std::min)(x + spriteW - 1, maxW - 1));
+    SHORT dstBottom = static_cast<SHORT>((std::min)(y + spriteH - 1, maxH - 1));
+
+    SHORT regionW = static_cast<SHORT>(dstRight - dstLeft + 1);
+    SHORT regionH = static_cast<SHORT>(dstBottom - dstTop + 1);
+
+    std::vector<CHAR_INFO> composited(static_cast<size_t>(regionW) * regionH);
+    COORD regionSize{ regionW, regionH };
+    COORD zeroCoord{ 0, 0 };
+    SMALL_RECT readWriteRegion{ dstLeft, dstTop, dstRight, dstBottom };
+
+    if (!ReadConsoleOutputW(BackBuffer, composited.data(), regionSize, zeroCoord, &readWriteRegion)) {
+        return;
+    }
+
+    for (SHORT ry = 0; ry < regionH; ++ry) {
+        for (SHORT rx = 0; rx < regionW; ++rx) {
+            const CHAR_INFO& cell =
+                output.data[static_cast<size_t>(srcY + ry) * output.width + static_cast<size_t>(srcX + rx)];
+            if (cell.Char.UnicodeChar != L' ') {
+                composited[static_cast<size_t>(ry) * regionW + rx] = cell;
+            }
+        }
+    }
+
+    WriteConsoleOutputW(BackBuffer, composited.data(), regionSize, zeroCoord, &readWriteRegion);
+}
+
+bool DisplayEngine::loadLayeredLevelFromTxt(
+    const std::string& levelPath,
+    std::vector<std::string>& groundGrid,
+    std::vector<std::string>& objectGrid)
+{
+    std::ifstream infile(levelPath);
+    if (!infile.is_open()) {
+        return false;
+    }
+
+    groundGrid.clear();
+    objectGrid.clear();
+
+    enum class Section { NONE, GROUND, OBJECTS } section = Section::NONE;
+    std::string line;
+
+    while (std::getline(infile, line)) {
+        stripCR(line);
+        if (line == "[GROUND]") {
+            section = Section::GROUND;
+            continue;
+        }
+        if (line == "[OBJECTS]") {
+            section = Section::OBJECTS;
+            continue;
+        }
+        if (line.empty()) {
+            continue;
+        }
+        if (section == Section::GROUND) {
+            groundGrid.push_back(line);
+        }
+        else if (section == Section::OBJECTS) {
+            objectGrid.push_back(line);
+        }
+    }
+
+    return !groundGrid.empty();
+}
+
+void DisplayEngine::drawObjects(
+    const std::vector<std::string>& objectGrid,
+    const std::unordered_map<char, sprite>& objectLegend,
+    size_t tileWidth,
+    size_t tileHeight,
+    SHORT originX,
+    SHORT originY)
+{
+    for (size_t row = 0; row < objectGrid.size(); ++row) {
+        for (size_t col = 0; col < objectGrid[row].size(); ++col) {
+            char symbol = objectGrid[row][col];
+            if (symbol == ' ') continue;
+
+            auto it = objectLegend.find(symbol);
+            if (it == objectLegend.end()) continue;
+
+            SHORT drawX = static_cast<SHORT>(originX + static_cast<int>(col * tileWidth));
+            SHORT drawY = static_cast<SHORT>(originY + static_cast<int>(row * tileHeight));
+            writeSpriteTransparent(it->second, drawX, drawY);
+        }
+    }
+}
+
+sprite DisplayEngine::extractSpriteRegion(const sprite& sheet, size_t x, size_t y, size_t w, size_t h)
+{
+    if (sheet.data.empty() || x >= sheet.width || y >= sheet.height || w == 0 || h == 0) {
+        return sprite{};
+    }
+
+    size_t clampedW = (std::min)(w, sheet.width - x);
+    size_t clampedH = (std::min)(h, sheet.height - y);
+
+    std::vector<CHAR_INFO> out(clampedW * clampedH);
+    for (size_t row = 0; row < clampedH; ++row) {
+        for (size_t col = 0; col < clampedW; ++col) {
+            out[row * clampedW + col] = sheet.data[(y + row) * sheet.width + (x + col)];
+        }
+    }
+    return sprite{ std::move(out), clampedW, clampedH };
 }

@@ -1,10 +1,26 @@
-####################
-WWWWWW~WWWWWWWWW^WWW
-L....,~...XX...,^..R
-D.,...~..XXXX...^..R
-L.....~...XX.,..^..R
-L....[=].......[=].E
-L..,..~...,,....^..R
-L.....~..XXXX...^..R
-L_____~_________^__R
-BBBBBB~BBBBBBBBB^BBB
+[GROUND]
+BBBBBwBBBBBBBBlBBBBB
+BBBBBmBBCCCCBBMBBBBB
+12223W12CCCC23V12223
+L...R~L.CCCC.R^L,..R
+L...R~L.B<>B.R^L...R
+L....=..2,,2..=....R
+L....-.._,,_..-....R
+L..,R~LR~[]~LR^L...R
+L...R~LR~[]~LR^L,..R
+L...R~L.2..2.R^L...R
+7___X~Z______X^Z___9
+BBBBBwBBBBBBBBlBBBBB
+[OBJECTS]
+ 
+          J
+       T     T
+ G              P   
+                    
+       T     T      
+  m             C   
+                    
+  O             j   
+      g          m  
+                    
+                    
