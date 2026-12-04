@@ -60,13 +60,10 @@ sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path)
     for (size_t y = 0; y < height; ++y) {
         if (!std::getline(infile, line)) return sprite{};
         stripCR(line);
-        if (line.size() < width * 2) return sprite{};
-        for (size_t x = 0; x < width; ++x) {
-            uint8_t hi = 0, lo = 0;
-            if (!hexCharToNibble(line[x * 2], hi) || !hexCharToNibble(line[x * 2 + 1], lo)) {
-                return sprite{};
-            }
-            buffer[y * width + x].Attributes = static_cast<WORD>((hi << 4) | lo);
+        std::wstring wline = utf8ToWide(line);
+        size_t copyLen = (wline.size() < width) ? wline.size() : width;
+        for (size_t x = 0; x < copyLen; ++x) {
+            buffer[y * width + x].Char.UnicodeChar = wline[x];
         }
     }
 
