@@ -9,6 +9,7 @@
 #include <sstream>
 #include <cmath>
 #include <filesystem>
+#include <cstdint>
 
 namespace fs = std::filesystem;
 
@@ -42,6 +43,27 @@ public:
 
     void writeSpriteToBuffer(const sprite& output);
     sprite getSpriteFromTxt(std::string path);
+    sprite getColoredSpriteFromTxt(const std::string& path);
+    std::vector<sprite> getTilesFromColoredTileset(
+        const std::string& path,
+        size_t cols = 19,
+        size_t rows = 20,
+        bool skipEmpty = true
+    );
+
+    void clearBuffer(WORD attributes = 0x00);
+    void writeSpriteToBuffer(const sprite& output, SHORT x, SHORT y);
+
+    std::vector<std::string> loadLevelFromTxt(const std::string& levelPath);
+    void drawLevel(
+        const std::vector<std::string>& levelGrid,
+        const std::unordered_map<char, sprite>& tileLegend,
+        size_t tileWidth,
+        size_t tileHeight,
+        SHORT originX = 0,
+        SHORT originY = 0
+    );
+
     std::vector <sprite> bakeTxtAnim(std::string path);
     void playTxtAnim(std::vector<sprite>* anim);
 };

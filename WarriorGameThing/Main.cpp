@@ -80,17 +80,36 @@ int main(int argc, char* argv[])
     Game game;
     DisplayEngine graphics;
 
-    std::vector<sprite> PeanutAnim = graphics.bakeTxtAnim("PeanutButter_ASCII_Anim");
+    std::vector<sprite> caveTiles = graphics.getTilesFromColoredTileset("Cave_Tileset_Colored.txt", 19, 20, false);
 
-    while (true)
-    {
-        for (sprite i : PeanutAnim)
-        {
-            graphics.writeSpriteToBuffer(i);
-            Sleep(60);
-            graphics.swapBuffers();
-        }
-    }
+    auto tileAt = [&](size_t col, size_t row) -> const sprite& {
+        return caveTiles[row * 19 + col];
+        };
+
+    std::unordered_map<char, sprite> legend = {
+        { '#', tileAt(10, 0) }, // top cave wall ridge
+        { 'W', tileAt(10, 1) }, // cobblestone cave wall face
+        { 'L', tileAt(0,  9) }, // left cave wall border
+        { 'R', tileAt(4,  9) }, // right cave wall border
+        { '_', tileAt(2, 11) }, // bottom cave wall border
+        { 'B', tileAt(2, 12) }, // bottom dark stone cliff
+        { '.', tileAt(2,  9) }, // cave floor
+        { ',', tileAt(3,  9) }, // cave floor variant
+        { 'X', tileAt(8,  8) }, // impassable dark pit
+        { '~', tileAt(2,  2) }, // underground water
+        { '^', tileAt(2,  3) }, // lava
+        { '[', tileAt(9,  3) }, // horizontal bridge left
+        { '=', tileAt(10, 3) }, // horizontal bridge middle
+        { ']', tileAt(11, 3) }, // horizontal bridge right
+        { 'D', tileAt(7,  3) }, // entrance doorway
+        { 'E', tileAt(7,  3) }  // exit doorway
+    };
+
+    std::vector<std::string> levelOne = graphics.loadLevelFromTxt("Level_One.txt");
+
+    graphics.clearBuffer();
+    graphics.drawLevel(levelOne, legend, 21, 11);
+    graphics.swapBuffers();
 
 
     _getch();
