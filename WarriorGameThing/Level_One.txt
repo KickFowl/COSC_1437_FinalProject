@@ -14,10 +14,10 @@ BBBBBwBBBBBBBBlBBBBB
 [OBJECTS]
  
           J
-       T     T
+              
  G              P   
                     
-       T     T      
+                    
   m             C   
                     
   O             j   

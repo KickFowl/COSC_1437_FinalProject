@@ -11,6 +11,10 @@
 #include <filesystem>
 #include <cstdint>
 
+enum alignment {
+    LEFT_TOP, CENTER, RIGHT_TOP
+};
+
 namespace fs = std::filesystem;
 
 struct sprite {
@@ -42,6 +46,10 @@ public:
     void swapBuffers();
 
     void writeSpriteToBuffer(const sprite& output);
+    void writeSpriteToBuffer(const sprite& output, SHORT x, SHORT y);
+    void writeSpriteTransparent(const sprite& output, SHORT x, SHORT y);
+
+
     sprite getSpriteFromTxt(std::string path);
     sprite getColoredSpriteFromTxt(const std::string& path);
     std::vector<sprite> getTilesFromColoredTileset(
@@ -52,7 +60,6 @@ public:
     );
 
     void clearBuffer(WORD attributes = 0x00);
-    void writeSpriteToBuffer(const sprite& output, SHORT x, SHORT y);
 
     std::vector<std::string> loadLevelFromTxt(const std::string& levelPath);
     void drawLevel(
@@ -64,7 +71,6 @@ public:
         SHORT originY = 0
     );
 
-    void writeSpriteTransparent(const sprite& output, SHORT x, SHORT y);
 
     bool loadLayeredLevelFromTxt(
         const std::string& levelPath,
