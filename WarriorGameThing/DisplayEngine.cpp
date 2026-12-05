@@ -1,6 +1,33 @@
 #include "DisplayEngine.h"
 
 namespace {
+    struct ClipRect {
+        int srcX = 0, srcY = 0;
+        int dstX = 0, dstY = 0;
+        int width = 0, height = 0;
+        bool visible = false;
+    };
+
+    ClipRect computeClipRect(int dstW, int dstH, int srcW, int srcH, int x, int y)
+    {
+        ClipRect r;
+        if (dstW <= 0 || dstH <= 0 || srcW <= 0 || srcH <= 0) return r;
+        if (x >= dstW || y >= dstH || x + srcW <= 0 || y + srcH <= 0) return r;
+
+        r.srcX = (x < 0) ? -x : 0;
+        r.srcY = (y < 0) ? -y : 0;
+        r.dstX = (x < 0) ? 0 : x;
+        r.dstY = (y < 0) ? 0 : y;
+
+        int dstRight = (std::min)(x + srcW, dstW);
+        int dstBottom = (std::min)(y + srcH, dstH);
+
+        r.width = dstRight - r.dstX;
+        r.height = dstBottom - r.dstY;
+        r.visible = (r.width > 0 && r.height > 0);
+        return r;
+    }
+
     bool hexCharToNibble(char c, uint8_t& out)
     {
         if (c >= '0' && c <= '9') { out = static_cast<uint8_t>(c - '0'); return true; }
@@ -15,9 +42,445 @@ namespace {
             s.pop_back();
         }
     }
+
+    void stripUtf8Bom(std::string& s)
+    {
+        if (s.size() >= 3 &&
+            static_cast<unsigned char>(s[0]) == 0xEF &&
+            static_cast<unsigned char>(s[1]) == 0xBB &&
+            static_cast<unsigned char>(s[2]) == 0xBF) {
+            s.erase(0, 3);
+        }
+    }
+
+    std::string trimRightSpaces(std::string s)
+    {
+        while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) {
+            s.pop_back();
+        }
+        return s;
+    }
 } // namespace
 
-sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path)
+// ============================================================================
+// Private Helpers
+// ============================================================================
+
+std::wstring DisplayEngine::utf8ToWide(const std::string& str)
+{
+    if (str.empty()) return L"";
+    int sizeNeeded = MultiByteToWideChar(
+        CP_UTF8, 0, str.data(), static_cast<int>(str.size()), nullptr, 0
+    );
+    std::wstring wstr(static_cast<size_t>(sizeNeeded), L'\0');
+    MultiByteToWideChar(
+        CP_UTF8, 0, str.data(), static_cast<int>(str.size()), &wstr[0], sizeNeeded
+    );
+    return wstr;
+}
+
+void DisplayEngine::resizeFont(HANDLE hOut)
+{
+    CONSOLE_FONT_INFOEX cfi{};
+    cfi.cbSize = sizeof(CONSOLE_FONT_INFOEX);
+    GetCurrentConsoleFontEx(hOut, FALSE, &cfi);
+
+    cfi.dwFontSize.X = 0;
+    cfi.dwFontSize.Y = 6;
+    cfi.FontFamily = FF_DONTCARE;
+    cfi.FontWeight = FW_NORMAL;
+    wcscpy_s(cfi.FaceName, L"Consolas");
+
+    SetCurrentConsoleFontEx(hOut, FALSE, &cfi);
+}
+
+void DisplayEngine::setFullscreen(HANDLE hOut)
+{
+    COORD screenSize = GetLargestConsoleWindowSize(hOut);
+    SetConsoleDisplayMode(hOut, CONSOLE_FULLSCREEN_MODE, &screenSize);
+}
+
+void DisplayEngine::resolveAlignedOrigin(
+    int containerW, int containerH,
+    int spriteW, int spriteH,
+    Alignment align,
+    int offsetX, int offsetY,
+    int& outX, int& outY)
+{
+    switch (align) {
+    case Alignment::TOP_LEFT:
+    case Alignment::CENTER_LEFT:
+    case Alignment::BOTTOM_LEFT:
+        outX = 0;
+        break;
+    case Alignment::TOP_CENTER:
+    case Alignment::CENTER:
+    case Alignment::BOTTOM_CENTER:
+        outX = (containerW - spriteW) / 2;
+        break;
+    case Alignment::TOP_RIGHT:
+    case Alignment::CENTER_RIGHT:
+    case Alignment::BOTTOM_RIGHT:
+        outX = containerW - spriteW;
+        break;
+    }
+
+    switch (align) {
+    case Alignment::TOP_LEFT:
+    case Alignment::TOP_CENTER:
+    case Alignment::TOP_RIGHT:
+        outY = 0;
+        break;
+    case Alignment::CENTER_LEFT:
+    case Alignment::CENTER:
+    case Alignment::CENTER_RIGHT:
+        outY = (containerH - spriteH) / 2;
+        break;
+    case Alignment::BOTTOM_LEFT:
+    case Alignment::BOTTOM_CENTER:
+    case Alignment::BOTTOM_RIGHT:
+        outY = containerH - spriteH;
+        break;
+    }
+
+    outX += offsetX;
+    outY += offsetY;
+}
+
+void DisplayEngine::blitToSprite(
+    sprite& dest,
+    const sprite& src,
+    int x, int y,
+    bool transparent)
+{
+    if (dest.empty() || src.empty()) return;
+
+    ClipRect clip = computeClipRect(
+        static_cast<int>(dest.width), static_cast<int>(dest.height),
+        static_cast<int>(src.width), static_cast<int>(src.height),
+        x, y
+    );
+    if (!clip.visible) return;
+
+    for (int row = 0; row < clip.height; ++row) {
+        size_t srcRowOffset = static_cast<size_t>(clip.srcY + row) * src.width;
+        size_t dstRowOffset = static_cast<size_t>(clip.dstY + row) * dest.width;
+
+        for (int col = 0; col < clip.width; ++col) {
+            const CHAR_INFO& cell = src.data[srcRowOffset + static_cast<size_t>(clip.srcX + col)];
+            if (!transparent || cell.Char.UnicodeChar != L' ') {
+                dest.data[dstRowOffset + static_cast<size_t>(clip.dstX + col)] = cell;
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Lifecycle
+// ============================================================================
+
+DisplayEngine::DisplayEngine()
+{
+    auto createBuffer = []() {
+        return CreateConsoleScreenBuffer(
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            NULL,
+            CONSOLE_TEXTMODE_BUFFER,
+            NULL
+        );
+        };
+
+    BufferOne = createBuffer();
+    BufferTwo = createBuffer();
+
+    // Fullscreen BufferOne and read exact visible dimensions
+    SetConsoleActiveScreenBuffer(BufferOne);
+    resizeFont(BufferOne);
+    setFullscreen(BufferOne);
+
+    CONSOLE_SCREEN_BUFFER_INFO csbi{};
+    GetConsoleScreenBufferInfo(BufferOne, &csbi);
+
+    screenWidth = csbi.srWindow.Right - csbi.srWindow.Left + 1;
+    screenHeight = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
+
+    COORD exactSize{ static_cast<SHORT>(screenWidth), static_cast<SHORT>(screenHeight) };
+    SMALL_RECT exactWindow{ 0, 0, static_cast<SHORT>(screenWidth - 1), static_cast<SHORT>(screenHeight - 1) };
+
+    // Remove scrollbars on BufferOne
+    SetConsoleScreenBufferSize(BufferOne, exactSize);
+    SetConsoleWindowInfo(BufferOne, TRUE, &exactWindow);
+
+    // Match BufferTwo to BufferOne
+    SetConsoleActiveScreenBuffer(BufferTwo);
+    resizeFont(BufferTwo);
+    SetConsoleScreenBufferSize(BufferTwo, exactSize);
+    SetConsoleWindowInfo(BufferTwo, TRUE, &exactWindow);
+
+    // Start showing BufferOne while drawing to BufferTwo
+    SetConsoleActiveScreenBuffer(BufferOne);
+    BackBuffer = BufferTwo;
+
+    // Default game screen to full screen size until user calls createGameScreen(...)
+    createGameScreen(static_cast<size_t>(screenWidth), static_cast<size_t>(screenHeight));
+}
+
+DisplayEngine::~DisplayEngine()
+{
+    if (BufferOne != INVALID_HANDLE_VALUE) CloseHandle(BufferOne);
+    if (BufferTwo != INVALID_HANDLE_VALUE) CloseHandle(BufferTwo);
+}
+
+// ============================================================================
+// Main Screen (Win32 Console Double Buffer)
+// ============================================================================
+
+void DisplayEngine::clearMainScreen(WORD attributes)
+{
+    DWORD cellCount = static_cast<DWORD>(screenWidth) * static_cast<DWORD>(screenHeight);
+    COORD home{ 0, 0 };
+    DWORD written = 0;
+
+    FillConsoleOutputCharacterW(BackBuffer, L' ', cellCount, home, &written);
+    FillConsoleOutputAttribute(BackBuffer, attributes, cellCount, home, &written);
+}
+
+void DisplayEngine::drawToMainScreen(const sprite& spr, int x, int y, bool transparent)
+{
+    if (spr.empty()) return;
+
+    ClipRect clip = computeClipRect(
+        screenWidth, screenHeight,
+        static_cast<int>(spr.width), static_cast<int>(spr.height),
+        x, y
+    );
+    if (!clip.visible) return;
+
+    SMALL_RECT writeRegion{
+        static_cast<SHORT>(clip.dstX),
+        static_cast<SHORT>(clip.dstY),
+        static_cast<SHORT>(clip.dstX + clip.width - 1),
+        static_cast<SHORT>(clip.dstY + clip.height - 1)
+    };
+
+    if (!transparent) {
+        COORD bufSize{ static_cast<SHORT>(spr.width), static_cast<SHORT>(spr.height) };
+        COORD bufCoord{ static_cast<SHORT>(clip.srcX), static_cast<SHORT>(clip.srcY) };
+        WriteConsoleOutputW(BackBuffer, spr.data.data(), bufSize, bufCoord, &writeRegion);
+        return;
+    }
+
+    // Transparent blit onto console BackBuffer
+    COORD regionSize{ static_cast<SHORT>(clip.width), static_cast<SHORT>(clip.height) };
+    COORD zeroCoord{ 0, 0 };
+    std::vector<CHAR_INFO> composited(static_cast<size_t>(clip.width) * static_cast<size_t>(clip.height));
+
+    if (!ReadConsoleOutputW(BackBuffer, composited.data(), regionSize, zeroCoord, &writeRegion)) {
+        return;
+    }
+
+    for (int row = 0; row < clip.height; ++row) {
+        size_t srcRow = static_cast<size_t>(clip.srcY + row) * spr.width;
+        size_t dstRow = static_cast<size_t>(row) * static_cast<size_t>(clip.width);
+        for (int col = 0; col < clip.width; ++col) {
+            const CHAR_INFO& cell = spr.data[srcRow + static_cast<size_t>(clip.srcX + col)];
+            if (cell.Char.UnicodeChar != L' ') {
+                composited[dstRow + static_cast<size_t>(col)] = cell;
+            }
+        }
+    }
+
+    WriteConsoleOutputW(BackBuffer, composited.data(), regionSize, zeroCoord, &writeRegion);
+}
+
+void DisplayEngine::drawToMainScreen(
+    const sprite& spr,
+    Alignment align,
+    int offsetX,
+    int offsetY,
+    bool transparent)
+{
+    if (spr.empty()) return;
+
+    int x = 0, y = 0;
+    resolveAlignedOrigin(
+        screenWidth, screenHeight,
+        static_cast<int>(spr.width), static_cast<int>(spr.height),
+        align, offsetX, offsetY,
+        x, y
+    );
+    drawToMainScreen(spr, x, y, transparent);
+}
+
+void DisplayEngine::swapBuffers()
+{
+    SetConsoleActiveScreenBuffer(BackBuffer);
+    BackBuffer = (BackBuffer == BufferOne) ? BufferTwo : BufferOne;
+}
+
+// ============================================================================
+// Game Screen (Off-Screen Viewport Canvas)
+// ============================================================================
+
+void DisplayEngine::createGameScreen(size_t width, size_t height, WORD fillAttributes)
+{
+    gameScreen.width = width;
+    gameScreen.height = height;
+    CHAR_INFO blank{};
+    blank.Char.UnicodeChar = L' ';
+    blank.Attributes = fillAttributes;
+    gameScreen.data.assign(width * height, blank);
+}
+
+void DisplayEngine::clearGameScreen(WORD attributes)
+{
+    CHAR_INFO blank{};
+    blank.Char.UnicodeChar = L' ';
+    blank.Attributes = attributes;
+    std::fill(gameScreen.data.begin(), gameScreen.data.end(), blank);
+}
+
+void DisplayEngine::setGameScreenPosition(int x, int y)
+{
+    gameScreenUseAlignment = false;
+    gameScreenX = x;
+    gameScreenY = y;
+}
+
+void DisplayEngine::setGameScreenAlignment(Alignment align, int offsetX, int offsetY)
+{
+    gameScreenUseAlignment = true;
+    gameScreenAlign = align;
+    gameScreenX = offsetX;
+    gameScreenY = offsetY;
+}
+
+void DisplayEngine::presentGameScreen(bool transparent)
+{
+    if (gameScreen.empty()) return;
+
+    if (gameScreenUseAlignment) {
+        drawToMainScreen(gameScreen, gameScreenAlign, gameScreenX, gameScreenY, transparent);
+    }
+    else {
+        drawToMainScreen(gameScreen, gameScreenX, gameScreenY, transparent);
+    }
+}
+
+void DisplayEngine::drawToGameScreen(const sprite& spr, int x, int y, bool transparent)
+{
+    blitToSprite(gameScreen, spr, x, y, transparent);
+}
+
+void DisplayEngine::drawToGameScreen(
+    const sprite& spr,
+    Alignment align,
+    int offsetX,
+    int offsetY,
+    bool transparent)
+{
+    if (gameScreen.empty() || spr.empty()) return;
+
+    int x = 0, y = 0;
+    resolveAlignedOrigin(
+        static_cast<int>(gameScreen.width), static_cast<int>(gameScreen.height),
+        static_cast<int>(spr.width), static_cast<int>(spr.height),
+        align, offsetX, offsetY,
+        x, y
+    );
+    blitToSprite(gameScreen, spr, x, y, transparent);
+}
+
+void DisplayEngine::drawTileGridToGameScreen(
+    const std::vector<std::string>& grid,
+    const std::unordered_map<char, sprite>& legend,
+    size_t tileWidth,
+    size_t tileHeight,
+    bool transparent,
+    int originX,
+    int originY)
+{
+    for (size_t row = 0; row < grid.size(); ++row) {
+        for (size_t col = 0; col < grid[row].size(); ++col) {
+            char symbol = grid[row][col];
+            if (transparent && symbol == ' ') continue;
+
+            auto it = legend.find(symbol);
+            if (it == legend.end()) continue;
+
+            int drawX = originX + static_cast<int>(col * tileWidth);
+            int drawY = originY + static_cast<int>(row * tileHeight);
+            blitToSprite(gameScreen, it->second, drawX, drawY, transparent);
+        }
+    }
+}
+
+void DisplayEngine::drawLevelToGameScreen(
+    const LevelData& level,
+    const std::unordered_map<char, sprite>& groundLegend,
+    const std::unordered_map<char, sprite>& objectLegend,
+    size_t tileWidth,
+    size_t tileHeight,
+    int originX,
+    int originY)
+{
+    drawTileGridToGameScreen(level.ground, groundLegend, tileWidth, tileHeight, false, originX, originY);
+    drawTileGridToGameScreen(level.objects, objectLegend, tileWidth, tileHeight, true, originX, originY);
+}
+
+// ============================================================================
+// Asset & Level Loading
+// ============================================================================
+
+sprite DisplayEngine::getSpriteFromTxt(const std::string& path) const
+{
+    CONSOLE_SCREEN_BUFFER_INFO csbi{};
+    if (!GetConsoleScreenBufferInfo(BackBuffer, &csbi)) {
+        return sprite{};
+    }
+
+    std::ifstream infile(path, std::ios::binary);
+    if (!infile.is_open()) {
+        return sprite{};
+    }
+
+    std::vector<std::wstring> lines;
+    std::string line;
+    size_t width = 0;
+    bool firstLine = true;
+
+    while (std::getline(infile, line)) {
+        stripCR(line);
+        if (firstLine) {
+            stripUtf8Bom(line);
+            firstLine = false;
+        }
+        std::wstring wline = utf8ToWide(line);
+        width = (std::max)(width, wline.size());
+        lines.push_back(std::move(wline));
+    }
+
+    if (lines.empty() || width == 0) {
+        return sprite{};
+    }
+
+    size_t height = lines.size();
+    CHAR_INFO emptyCell{};
+    emptyCell.Char.UnicodeChar = L' ';
+    emptyCell.Attributes = csbi.wAttributes;
+
+    std::vector<CHAR_INFO> buffer(width * height, emptyCell);
+    for (size_t y = 0; y < height; ++y) {
+        for (size_t x = 0; x < lines[y].size(); ++x) {
+            buffer[y * width + x].Char.UnicodeChar = lines[y][x];
+        }
+    }
+
+    return sprite{ std::move(buffer), width, height };
+}
+
+sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path) const
 {
     std::ifstream infile(path, std::ios::binary);
     if (!infile.is_open()) {
@@ -31,14 +494,7 @@ sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path)
         return sprite{};
     }
     stripCR(line);
-
-    // Strip UTF-8 BOM if present (0xEF 0xBB 0xBF)
-    if (line.size() >= 3 &&
-        static_cast<unsigned char>(line[0]) == 0xEF &&
-        static_cast<unsigned char>(line[1]) == 0xBB &&
-        static_cast<unsigned char>(line[2]) == 0xBF) {
-        line.erase(0, 3);
-    }
+    stripUtf8Bom(line);
 
     size_t width = 0;
     size_t height = 0;
@@ -50,15 +506,13 @@ sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path)
         }
     }
 
-    auto readNonEmptyHeader = [&](const char* expected) -> bool {
+    auto readHeader = [&](const char* expected) -> bool {
         while (std::getline(infile, line)) {
             stripCR(line);
-            while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) {
-                line.pop_back();
-            }
-            if (!line.empty()) {
-                if (line == expected) return true;
-                OutputDebugStringA(("Tileset error: expected " + std::string(expected) + ", got: " + line + "\n").c_str());
+            std::string trimmed = trimRightSpaces(line);
+            if (!trimmed.empty()) {
+                if (trimmed == expected) return true;
+                OutputDebugStringA(("Tileset error: expected " + std::string(expected) + ", got: " + trimmed + "\n").c_str());
                 return false;
             }
         }
@@ -66,7 +520,7 @@ sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path)
         return false;
         };
 
-    if (!readNonEmptyHeader("[CHARS]")) return sprite{};
+    if (!readHeader("[CHARS]")) return sprite{};
 
     CHAR_INFO emptyCell{};
     emptyCell.Char.UnicodeChar = L' ';
@@ -81,13 +535,13 @@ sprite DisplayEngine::getColoredSpriteFromTxt(const std::string& path)
         }
         stripCR(line);
         std::wstring wline = utf8ToWide(line);
-        size_t copyLen = (wline.size() < width) ? wline.size() : width;
+        size_t copyLen = (std::min)(wline.size(), width);
         for (size_t x = 0; x < copyLen; ++x) {
             buffer[y * width + x].Char.UnicodeChar = wline[x];
         }
     }
 
-    if (!readNonEmptyHeader("[ATTRIBUTES]")) return sprite{};
+    if (!readHeader("[ATTRIBUTES]")) return sprite{};
 
     for (size_t y = 0; y < height; ++y) {
         if (!std::getline(infile, line)) {
@@ -116,10 +570,10 @@ std::vector<sprite> DisplayEngine::getTilesFromColoredTileset(
     const std::string& path,
     size_t cols,
     size_t rows,
-    bool skipEmpty)
+    bool skipEmpty) const
 {
     sprite sheet = getColoredSpriteFromTxt(path);
-    if (sheet.data.empty() || cols == 0 || rows == 0) {
+    if (sheet.empty() || cols == 0 || rows == 0) {
         return {};
     }
 
@@ -136,21 +590,20 @@ std::vector<sprite> DisplayEngine::getTilesFromColoredTileset(
             size_t x1 = ((tx + 1) * sheet.width) / cols;
             size_t tileW = x1 - x0;
 
-            std::vector<CHAR_INFO> tileData(tileW * tileH);
-            bool hasContent = false;
+            sprite tile = extractSpriteRegion(sheet, x0, y0, tileW, tileH);
 
-            for (size_t y = 0; y < tileH; ++y) {
-                for (size_t x = 0; x < tileW; ++x) {
-                    const CHAR_INFO& cell = sheet.data[(y0 + y) * sheet.width + (x0 + x)];
-                    tileData[y * tileW + x] = cell;
+            bool hasContent = !skipEmpty;
+            if (skipEmpty) {
+                for (const CHAR_INFO& cell : tile.data) {
                     if (cell.Char.UnicodeChar != L' ') {
                         hasContent = true;
+                        break;
                     }
                 }
             }
 
-            if (!skipEmpty || hasContent) {
-                tiles.push_back(sprite{ std::move(tileData), tileW, tileH });
+            if (hasContent) {
+                tiles.push_back(std::move(tile));
             }
         }
     }
@@ -158,385 +611,9 @@ std::vector<sprite> DisplayEngine::getTilesFromColoredTileset(
     return tiles;
 }
 
-void DisplayEngine::resizeFont(HANDLE hOut)
+sprite DisplayEngine::extractSpriteRegion(const sprite& sheet, size_t x, size_t y, size_t w, size_t h) const
 {
-    CONSOLE_FONT_INFOEX cfi = { 0 };
-    cfi.cbSize = sizeof(CONSOLE_FONT_INFOEX);
-    GetCurrentConsoleFontEx(hOut, FALSE, &cfi);
-
-    cfi.dwFontSize.X = 0;
-    cfi.dwFontSize.Y = 6;
-    cfi.FontFamily = FF_DONTCARE;
-    cfi.FontWeight = FW_NORMAL;
-    wcscpy_s(cfi.FaceName, L"Consolas");
-
-    SetCurrentConsoleFontEx(hOut, FALSE, &cfi);
-}
-
-void DisplayEngine::setFullscreen(HANDLE hOut)
-{
-    COORD screenSize = GetLargestConsoleWindowSize(hOut);
-    SetConsoleDisplayMode(hOut, CONSOLE_FULLSCREEN_MODE, &screenSize);
-}
-
-DisplayEngine::DisplayEngine()
-{
-    BufferOne = CreateConsoleScreenBuffer(
-        GENERIC_READ | GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE,
-        NULL,
-        CONSOLE_TEXTMODE_BUFFER,
-        NULL
-    );
-    BufferTwo = CreateConsoleScreenBuffer(
-        GENERIC_READ | GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE,
-        NULL,
-        CONSOLE_TEXTMODE_BUFFER,
-        NULL
-    );
-
-    // 1. Fullscreen BufferOne
-    SetConsoleActiveScreenBuffer(BufferOne);
-    resizeFont(BufferOne);
-    setFullscreen(BufferOne);
-
-    // 2. Get the exact visible fullscreen dimensions from srWindow
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    GetConsoleScreenBufferInfo(BufferOne, &csbi);
-
-    COORD exactSize;
-    exactSize.X = csbi.srWindow.Right - csbi.srWindow.Left + 1;
-    exactSize.Y = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
-
-    SMALL_RECT exactWindow = { 0, 0, static_cast<SHORT>(exactSize.X - 1), static_cast<SHORT>(exactSize.Y - 1) };
-
-    // Clamp BufferOne's buffer size to remove its scrollbar
-    SetConsoleScreenBufferSize(BufferOne, exactSize);
-    SetConsoleWindowInfo(BufferOne, TRUE, &exactWindow);
-
-    // 3. Apply the exact same font, buffer size, and window size to BufferTwo
-    SetConsoleActiveScreenBuffer(BufferTwo);
-    resizeFont(BufferTwo);
-    SetConsoleScreenBufferSize(BufferTwo, exactSize);
-    SetConsoleWindowInfo(BufferTwo, TRUE, &exactWindow);
-
-    // 4. Start with BufferOne visible and BufferTwo as the hidden back buffer
-    SetConsoleActiveScreenBuffer(BufferOne);
-    BackBuffer = BufferTwo;
-}
-
-void DisplayEngine::swapBuffers()
-{
-    // Show the buffer we just finished drawing to
-    SetConsoleActiveScreenBuffer(BackBuffer);
-
-    // Point BackBuffer to the other buffer for the next frame
-    BackBuffer = (BackBuffer == BufferOne) ? BufferTwo : BufferOne;
-}
-
-sprite DisplayEngine::getSpriteFromTxt(std::string path)
-{
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (!GetConsoleScreenBufferInfo(BackBuffer, &csbi)) {
-        return sprite{};
-    }
-
-    std::ifstream infile(path);
-    if (!infile.is_open()) {
-        return sprite{};
-    }
-
-    std::vector<std::wstring> lines;
-    std::string line;
-    size_t width = 0;
-
-    while (std::getline(infile, line)) {
-        // Strip trailing '\r' if the file uses Windows CRLF line endings
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        std::wstring wline = utf8ToWide(line);
-        width = (width > wline.size()) ? width : wline.size();
-        lines.push_back(std::move(wline));
-    }
-
-    if (lines.empty() || width == 0) {
-        return sprite{};
-    }
-
-    size_t height = lines.size();
-
-    CHAR_INFO emptyCell{};
-    emptyCell.Char.UnicodeChar = L' ';
-    emptyCell.Attributes = csbi.wAttributes;
-
-    std::vector<CHAR_INFO> buffer(width * height, emptyCell);
-
-    for (size_t y = 0; y < height; ++y) {
-        for (size_t x = 0; x < lines[y].size(); ++x) {
-            buffer[y * width + x].Char.UnicodeChar = lines[y][x];
-        }
-    }
-
-    return sprite{ buffer, width, height };
-}
-
-void DisplayEngine::writeSpriteToBuffer(const sprite& output)
-{
-    if (output.data.empty()) return;
-
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (!GetConsoleScreenBufferInfo(BackBuffer, &csbi)) {
-        return;
-    }
-
-    COORD bufferSize{ static_cast<SHORT>(output.width), static_cast<SHORT>(output.height) };
-    COORD bufferCoord{ 0, 0 };
-
-    WriteConsoleOutputW(BackBuffer, output.data.data(), bufferSize, bufferCoord, &csbi.srWindow);
-}
-
-void DisplayEngine::stringToBuffer(std::string output)
-{}
-
-std::vector<sprite> DisplayEngine::bakeTxtAnim(std::string path)
-{
-    std::vector<sprite> anim;
-
-    for (const auto& entry : fs::directory_iterator(path))
-    {
-        if (entry.is_regular_file() && entry.path().extension() == ".txt")
-        {
-            sprite frame = getSpriteFromTxt(entry.path().string());
-            anim.push_back(frame);
-        }
-    }
-
-    return anim;
-}
-
-std::wstring DisplayEngine::utf8ToWide(const std::string& str)
-{
-    if (str.empty()) return L"";
-    int sizeNeeded = MultiByteToWideChar(CP_UTF8, 0, str.data(), static_cast<int>(str.size()), nullptr, 0);
-    std::wstring wstr(sizeNeeded, 0);
-    MultiByteToWideChar(CP_UTF8, 0, str.data(), static_cast<int>(str.size()), &wstr[0], sizeNeeded);
-    return wstr;
-}
-
-void DisplayEngine::clearBuffer(WORD attributes)
-{
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (!GetConsoleScreenBufferInfo(BackBuffer, &csbi)) {
-        return;
-    }
-
-    DWORD cellCount = static_cast<DWORD>(csbi.dwSize.X) * static_cast<DWORD>(csbi.dwSize.Y);
-    COORD home{ 0, 0 };
-    DWORD written = 0;
-
-    FillConsoleOutputCharacterW(BackBuffer, L' ', cellCount, home, &written);
-    FillConsoleOutputAttribute(BackBuffer, attributes, cellCount, home, &written);
-}
-
-void DisplayEngine::writeSpriteToBuffer(const sprite& output, SHORT x, SHORT y)
-{
-    if (output.data.empty() || output.width == 0 || output.height == 0) {
-        return;
-    }
-
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (!GetConsoleScreenBufferInfo(BackBuffer, &csbi)) {
-        return;
-    }
-
-    int maxW = csbi.srWindow.Right - csbi.srWindow.Left + 1;
-    int maxH = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
-
-    int spriteW = static_cast<int>(output.width);
-    int spriteH = static_cast<int>(output.height);
-
-    // Completely off-screen
-    if (x >= maxW || y >= maxH || x + spriteW <= 0 || y + spriteH <= 0) {
-        return;
-    }
-
-    SHORT srcX = (x < 0) ? static_cast<SHORT>(-x) : 0;
-    SHORT srcY = (y < 0) ? static_cast<SHORT>(-y) : 0;
-
-    SHORT dstLeft = (x < 0) ? 0 : x;
-    SHORT dstTop = (y < 0) ? 0 : y;
-    SHORT dstRight = static_cast<SHORT>((std::min)(x + spriteW - 1, maxW - 1));
-    SHORT dstBottom = static_cast<SHORT>((std::min)(y + spriteH - 1, maxH - 1));
-
-    COORD bufferSize{ static_cast<SHORT>(output.width), static_cast<SHORT>(output.height) };
-    COORD bufferCoord{ srcX, srcY };
-    SMALL_RECT writeRegion{ dstLeft, dstTop, dstRight, dstBottom };
-
-    WriteConsoleOutputW(BackBuffer, output.data.data(), bufferSize, bufferCoord, &writeRegion);
-}
-
-std::vector<std::string> DisplayEngine::loadLevelFromTxt(const std::string& levelPath)
-{
-    std::ifstream infile(levelPath);
-    if (!infile.is_open()) {
-        return {};
-    }
-
-    std::vector<std::string> grid;
-    std::string line;
-    while (std::getline(infile, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        grid.push_back(std::move(line));
-    }
-    return grid;
-}
-
-void DisplayEngine::drawLevel(
-    const std::vector<std::string>& levelGrid,
-    const std::unordered_map<char, sprite>& tileLegend,
-    size_t tileWidth,
-    size_t tileHeight,
-    SHORT originX,
-    SHORT originY)
-{
-    for (size_t row = 0; row < levelGrid.size(); ++row) {
-        for (size_t col = 0; col < levelGrid[row].size(); ++col) {
-            char symbol = levelGrid[row][col];
-            auto it = tileLegend.find(symbol);
-            if (it == tileLegend.end()) {
-                continue; // skip spaces or unmapped symbols
-            }
-
-            SHORT drawX = static_cast<SHORT>(originX + static_cast<int>(col * tileWidth));
-            SHORT drawY = static_cast<SHORT>(originY + static_cast<int>(row * tileHeight));
-            writeSpriteToBuffer(it->second, drawX, drawY);
-        }
-    }
-}
-
-void DisplayEngine::writeSpriteTransparent(const sprite& output, SHORT x, SHORT y)
-{
-    if (output.data.empty() || output.width == 0 || output.height == 0) {
-        return;
-    }
-
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (!GetConsoleScreenBufferInfo(BackBuffer, &csbi)) {
-        return;
-    }
-
-    int maxW = csbi.srWindow.Right - csbi.srWindow.Left + 1;
-    int maxH = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
-    int spriteW = static_cast<int>(output.width);
-    int spriteH = static_cast<int>(output.height);
-
-    if (x >= maxW || y >= maxH || x + spriteW <= 0 || y + spriteH <= 0) {
-        return;
-    }
-
-    SHORT srcX = (x < 0) ? static_cast<SHORT>(-x) : 0;
-    SHORT srcY = (y < 0) ? static_cast<SHORT>(-y) : 0;
-
-    SHORT dstLeft = (x < 0) ? 0 : x;
-    SHORT dstTop = (y < 0) ? 0 : y;
-    SHORT dstRight = static_cast<SHORT>((std::min)(x + spriteW - 1, maxW - 1));
-    SHORT dstBottom = static_cast<SHORT>((std::min)(y + spriteH - 1, maxH - 1));
-
-    SHORT regionW = static_cast<SHORT>(dstRight - dstLeft + 1);
-    SHORT regionH = static_cast<SHORT>(dstBottom - dstTop + 1);
-
-    std::vector<CHAR_INFO> composited(static_cast<size_t>(regionW) * regionH);
-    COORD regionSize{ regionW, regionH };
-    COORD zeroCoord{ 0, 0 };
-    SMALL_RECT readWriteRegion{ dstLeft, dstTop, dstRight, dstBottom };
-
-    if (!ReadConsoleOutputW(BackBuffer, composited.data(), regionSize, zeroCoord, &readWriteRegion)) {
-        return;
-    }
-
-    for (SHORT ry = 0; ry < regionH; ++ry) {
-        for (SHORT rx = 0; rx < regionW; ++rx) {
-            const CHAR_INFO& cell =
-                output.data[static_cast<size_t>(srcY + ry) * output.width + static_cast<size_t>(srcX + rx)];
-            if (cell.Char.UnicodeChar != L' ') {
-                composited[static_cast<size_t>(ry) * regionW + rx] = cell;
-            }
-        }
-    }
-
-    WriteConsoleOutputW(BackBuffer, composited.data(), regionSize, zeroCoord, &readWriteRegion);
-}
-
-bool DisplayEngine::loadLayeredLevelFromTxt(
-    const std::string& levelPath,
-    std::vector<std::string>& groundGrid,
-    std::vector<std::string>& objectGrid)
-{
-    std::ifstream infile(levelPath);
-    if (!infile.is_open()) {
-        return false;
-    }
-
-    groundGrid.clear();
-    objectGrid.clear();
-
-    enum class Section { NONE, GROUND, OBJECTS } section = Section::NONE;
-    std::string line;
-
-    while (std::getline(infile, line)) {
-        stripCR(line);
-        if (line == "[GROUND]") {
-            section = Section::GROUND;
-            continue;
-        }
-        if (line == "[OBJECTS]") {
-            section = Section::OBJECTS;
-            continue;
-        }
-        if (line.empty()) {
-            continue;
-        }
-        if (section == Section::GROUND) {
-            groundGrid.push_back(line);
-        }
-        else if (section == Section::OBJECTS) {
-            objectGrid.push_back(line);
-        }
-    }
-
-    return !groundGrid.empty();
-}
-
-void DisplayEngine::drawObjects(
-    const std::vector<std::string>& objectGrid,
-    const std::unordered_map<char, sprite>& objectLegend,
-    size_t tileWidth,
-    size_t tileHeight,
-    SHORT originX,
-    SHORT originY)
-{
-    for (size_t row = 0; row < objectGrid.size(); ++row) {
-        for (size_t col = 0; col < objectGrid[row].size(); ++col) {
-            char symbol = objectGrid[row][col];
-            if (symbol == ' ') continue;
-
-            auto it = objectLegend.find(symbol);
-            if (it == objectLegend.end()) continue;
-
-            SHORT drawX = static_cast<SHORT>(originX + static_cast<int>(col * tileWidth));
-            SHORT drawY = static_cast<SHORT>(originY + static_cast<int>(row * tileHeight));
-            writeSpriteTransparent(it->second, drawX, drawY);
-        }
-    }
-}
-
-sprite DisplayEngine::extractSpriteRegion(const sprite& sheet, size_t x, size_t y, size_t w, size_t h)
-{
-    if (sheet.data.empty() || x >= sheet.width || y >= sheet.height || w == 0 || h == 0) {
+    if (sheet.empty() || x >= sheet.width || y >= sheet.height || w == 0 || h == 0) {
         return sprite{};
     }
 
@@ -550,4 +627,59 @@ sprite DisplayEngine::extractSpriteRegion(const sprite& sheet, size_t x, size_t 
         }
     }
     return sprite{ std::move(out), clampedW, clampedH };
+}
+
+std::vector<sprite> DisplayEngine::bakeTxtAnim(const std::string& folderPath) const
+{
+    std::vector<sprite> anim;
+    for (const auto& entry : fs::directory_iterator(folderPath)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".txt") {
+            anim.push_back(getSpriteFromTxt(entry.path().string()));
+        }
+    }
+    return anim;
+}
+
+LevelData DisplayEngine::loadLevelFromTxt(const std::string& levelPath) const
+{
+    LevelData level;
+    std::ifstream infile(levelPath, std::ios::binary);
+    if (!infile.is_open()) {
+        OutputDebugStringA(("Level error: failed to open " + levelPath + "\n").c_str());
+        return level;
+    }
+
+    enum class Section { DEFAULT, GROUND, OBJECTS } section = Section::DEFAULT;
+    std::string line;
+    bool firstLine = true;
+
+    while (std::getline(infile, line)) {
+        stripCR(line);
+        if (firstLine) {
+            stripUtf8Bom(line);
+            firstLine = false;
+        }
+
+        std::string trimmed = trimRightSpaces(line);
+        if (trimmed == "[GROUND]") {
+            section = Section::GROUND;
+            continue;
+        }
+        if (trimmed == "[OBJECTS]") {
+            section = Section::OBJECTS;
+            continue;
+        }
+        if (line.empty()) {
+            continue;
+        }
+
+        if (section == Section::OBJECTS) {
+            level.objects.push_back(std::move(line));
+        }
+        else {
+            level.ground.push_back(std::move(line));
+        }
+    }
+
+    return level;
 }

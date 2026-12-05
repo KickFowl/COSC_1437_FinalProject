@@ -1,94 +1,142 @@
 #pragma once
 #include <windows.h>
-#include <vector>
-#include <string>
 #include <algorithm>
-#include <unordered_map>
-#include <functional>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <cmath>
-#include <filesystem>
-#include <cstdint>
-
-enum alignment {
-    LEFT_TOP, CENTER, RIGHT_TOP
-};
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace fs = std::filesystem;
 
+enum class Alignment {
+    TOP_LEFT, TOP_CENTER, TOP_RIGHT,
+    CENTER_LEFT, CENTER, CENTER_RIGHT,
+    BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT
+};
+
 struct sprite {
     std::vector<CHAR_INFO> data;
-    size_t width, height;
+    size_t width = 0;
+    size_t height = 0;
+
+    bool empty() const { return data.empty() || width == 0 || height == 0; }
 };
 
 struct map {
     std::vector<CHAR_INFO> data;
 };
 
+struct LevelData {
+    std::vector<std::string> ground;
+    std::vector<std::string> objects;
+
+    bool empty() const { return ground.empty() && objects.empty(); }
+};
+
 class DisplayEngine {
 private:
-    std::wstring utf8ToWide(const std::string& str);
+    HANDLE BufferOne = INVALID_HANDLE_VALUE;
+    HANDLE BufferTwo = INVALID_HANDLE_VALUE;
+    HANDLE BackBuffer = INVALID_HANDLE_VALUE;
 
-    void resizeFont(HANDLE hOut);
-    void setFullscreen(HANDLE hOut);
+    int screenWidth = 0;
+    int screenHeight = 0;
 
-    void stringToBuffer(std::string output);
+    // Off-screen game canvas and its placement on the main console
+    sprite gameScreen;
+    bool gameScreenUseAlignment = true;
+    Alignment gameScreenAlign = Alignment::CENTER;
+    int gameScreenX = 0;
+    int gameScreenY = 0;
 
-    HANDLE BufferOne;
-    HANDLE BufferTwo;
-    HANDLE BackBuffer;
+    static std::wstring utf8ToWide(const std::string& str);
+    static void resizeFont(HANDLE hOut);
+    static void setFullscreen(HANDLE hOut);
+    static void resolveAlignedOrigin(
+        int containerW, int containerH,
+        int spriteW, int spriteH,
+        Alignment align,
+        int offsetX, int offsetY,
+        int& outX, int& outY
+    );
+    static void blitToSprite(
+        sprite& dest,
+        const sprite& src,
+        int x, int y,
+        bool transparent
+    );
 
 public:
-
     DisplayEngine();
+    ~DisplayEngine();
 
+    DisplayEngine(const DisplayEngine&) = delete;
+    DisplayEngine& operator=(const DisplayEngine&) = delete;
+
+    // --- Main Screen (Win32 Console Double Buffer) ---
+    int getScreenWidth() const { return screenWidth; }
+    int getScreenHeight() const { return screenHeight; }
+
+    void clearMainScreen(WORD attributes = 0x00);
+    void drawToMainScreen(const sprite& spr, int x, int y, bool transparent = false);
+    void drawToMainScreen(
+        const sprite& spr,
+        Alignment align,
+        int offsetX = 0,
+        int offsetY = 0,
+        bool transparent = false
+    );
     void swapBuffers();
 
-    void writeSpriteToBuffer(const sprite& output);
-    void writeSpriteToBuffer(const sprite& output, SHORT x, SHORT y);
-    void writeSpriteTransparent(const sprite& output, SHORT x, SHORT y);
+    // --- Game Screen (Off-Screen Viewport Canvas) ---
+    void createGameScreen(size_t width, size_t height, WORD fillAttributes = 0x00);
+    void clearGameScreen(WORD attributes = 0x00);
+    const sprite& getGameScreen() const { return gameScreen; }
 
+    void setGameScreenPosition(int x, int y);
+    void setGameScreenAlignment(Alignment align, int offsetX = 0, int offsetY = 0);
+    void presentGameScreen(bool transparent = false);
 
-    sprite getSpriteFromTxt(std::string path);
-    sprite getColoredSpriteFromTxt(const std::string& path);
+    void drawToGameScreen(const sprite& spr, int x, int y, bool transparent = false);
+    void drawToGameScreen(
+        const sprite& spr,
+        Alignment align,
+        int offsetX = 0,
+        int offsetY = 0,
+        bool transparent = false
+    );
+    void drawTileGridToGameScreen(
+        const std::vector<std::string>& grid,
+        const std::unordered_map<char, sprite>& legend,
+        size_t tileWidth,
+        size_t tileHeight,
+        bool transparent = false,
+        int originX = 0,
+        int originY = 0
+    );
+    void drawLevelToGameScreen(
+        const LevelData& level,
+        const std::unordered_map<char, sprite>& groundLegend,
+        const std::unordered_map<char, sprite>& objectLegend,
+        size_t tileWidth,
+        size_t tileHeight,
+        int originX = 0,
+        int originY = 0
+    );
+
+    // --- Asset & Level Loading ---
+    sprite getSpriteFromTxt(const std::string& path) const;
+    sprite getColoredSpriteFromTxt(const std::string& path) const;
     std::vector<sprite> getTilesFromColoredTileset(
         const std::string& path,
         size_t cols = 19,
         size_t rows = 20,
         bool skipEmpty = true
-    );
-
-    void clearBuffer(WORD attributes = 0x00);
-
-    std::vector<std::string> loadLevelFromTxt(const std::string& levelPath);
-    void drawLevel(
-        const std::vector<std::string>& levelGrid,
-        const std::unordered_map<char, sprite>& tileLegend,
-        size_t tileWidth,
-        size_t tileHeight,
-        SHORT originX = 0,
-        SHORT originY = 0
-    );
-
-
-    bool loadLayeredLevelFromTxt(
-        const std::string& levelPath,
-        std::vector<std::string>& groundGrid,
-        std::vector<std::string>& objectGrid
-    );
-
-    void drawObjects(
-        const std::vector<std::string>& objectGrid,
-        const std::unordered_map<char, sprite>& objectLegend,
-        size_t tileWidth,
-        size_t tileHeight,
-        SHORT originX = 0,
-        SHORT originY = 0
-    );
-
-    sprite extractSpriteRegion(const sprite& sheet, size_t x, size_t y, size_t w, size_t h);
-
-    std::vector <sprite> bakeTxtAnim(std::string path);
-    void playTxtAnim(std::vector<sprite>* anim);
+    ) const;
+    sprite extractSpriteRegion(const sprite& sheet, size_t x, size_t y, size_t w, size_t h) const;
+    std::vector<sprite> bakeTxtAnim(const std::string& folderPath) const;
+    LevelData loadLevelFromTxt(const std::string& levelPath) const;
 };
