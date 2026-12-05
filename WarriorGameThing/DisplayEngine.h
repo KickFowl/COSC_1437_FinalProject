@@ -127,6 +127,20 @@ public:
         int originY = 0
     );
 
+    // --- Game Screen UI Drawing (JRPG Menus, Bars, Text) ---
+    void drawTextToGameScreen(const std::string& text, int x, int y, WORD attributes = 0x0F);
+    void drawBoxToGameScreen(
+        int x, int y, int width, int height,
+        WORD borderAttr = 0x0F,
+        WORD fillAttr = 0x00
+    );
+    void drawBarToGameScreen(
+        int x, int y, int width,
+        int current, int maxVal,
+        WORD fillAttr,
+        WORD emptyAttr = 0x08
+    );
+
     // --- Asset & Level Loading ---
     sprite getSpriteFromTxt(const std::string& path) const;
     sprite getColoredSpriteFromTxt(const std::string& path) const;

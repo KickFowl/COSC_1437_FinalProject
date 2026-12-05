@@ -1,6 +1,6 @@
 #include "EventHandle.h"
 
-void EventHandle::killSlot(Event slot)
+void EventHandle::killSlot(Event& slot)
 {
 	delete slot;
 	slot = nullptr;
@@ -8,19 +8,17 @@ void EventHandle::killSlot(Event slot)
 
 Event EventHandle::addEvent()
 {
-	//Looks for an empty slot
 	auto it = std::find(eventStack.begin(), eventStack.end(), nullptr);
 
-	//Allocate memory
 	Event newEvent = new EVENT();
 
 	if (it != eventStack.end())
 	{
-		*it = newEvent; //insert into tombstone
+		*it = newEvent; // insert into tombstone
 	}
 	else
 	{
-		eventStack.push_back(newEvent); //Append if no tombstone
+		eventStack.push_back(newEvent); // append if no tombstone
 	}
 
 	return newEvent;
@@ -39,8 +37,10 @@ void EventHandle::ageEvents()
 
 bool EventHandle::killEvent(Event ptr)
 {
+	if (ptr == nullptr) return false;
+
 	auto it = std::find(eventStack.begin(), eventStack.end(), ptr);
-	if (*it)
+	if (it != eventStack.end() && *it != nullptr)
 	{
 		killSlot(*it);
 		return true;
@@ -50,9 +50,10 @@ bool EventHandle::killEvent(Event ptr)
 
 void EventHandle::clearEvents()
 {
-	for (Event i : eventStack)
+	for (Event& slot : eventStack)
 	{
-		delete i;
+		delete slot;
+		slot = nullptr;
 	}
 	eventStack.clear();
 }
@@ -61,13 +62,13 @@ void EventHandle::listEvents()
 {
 	for (Event i : eventStack)
 	{
-		if(i) i->print();
+		if (i != nullptr) i->print();
 	}
 }
 
 void EventHandle::printEvent(Event event)
 {
-	event->print();
+	if (event != nullptr) event->print();
 }
 
 std::vector<Event> EventHandle::getAllEventofType(const Events Type) const
@@ -84,9 +85,10 @@ std::vector<Event> EventHandle::getAllEventofType(const Events Type) const
 
 Event EventHandle::getFirstofType(const Events Type) const
 {
-	auto it = std::find_if(eventStack.begin(), eventStack.end(), [Type](const Event U) { return U->type == Type; });
+	auto it = std::find_if(eventStack.begin(), eventStack.end(),
+		[Type](const Event U) { return U != nullptr && U->type == Type; });
 	if (it == eventStack.end()) return nullptr;
-	else return *it;
+	return *it;
 }
 
 EventHandle::~EventHandle()

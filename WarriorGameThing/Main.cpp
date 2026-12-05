@@ -50,12 +50,22 @@ int main(int argc, char* argv[])
     if (!game.loadPlayerSprites(graphics, "Player_Spritesheet_Colored.txt")) {
         return 1;
     }
+    if (!game.loadGoblinSprites(graphics, "Goblin_Spritesheet_Colored.txt")) {
+        return 1;
+    }
+    if (!game.loadBattleSprites(graphics, "Hero_Battle_Colored.txt", "Goblin_Battle_Colored.txt")) {
+        return 1;
+    }
     if (!game.addLevel(graphics, "Level_One.txt")) {
         return 1;
     }
     game.setLevel(graphics, 0);
 
-    // Move with WASD / Arrow keys; press ESC to quit
+    // Spawn stationary big-headed Goblins on the map (tileCol, tileRow)
+    game.spawnGoblin(9, 2);   // guarding the upper cobblestone terrace
+    game.spawnGoblin(16, 4);  // guarding the eastern cavern
+
+    // Move with WASD / Arrows; walk into a Goblin to enter JRPG Battle; ESC to quit
     game.run(graphics, hndl);
     return 0;
 }

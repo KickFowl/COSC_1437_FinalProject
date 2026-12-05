@@ -5,15 +5,36 @@
 #include "defenitions.h"
 #include "EventHandle.h"
 
+// Lightweight value-type weapon & consumable structs for JRPG battle menus & inventories
+struct BattleWeapon {
+	std::string name;
+	int minDamage = 10;
+	int maxDamage = 15;
+	int spCost = 0;
+	Rarity rarity = Rarity::COMMON;
+	std::string description;
+};
+
+struct ConsumableItem {
+	std::string name;
+	int healHP = 0;
+	int restoreMP = 0;
+	int restoreSP = 0;
+	int enemyDamage = 0;
+	int quantity = 1;
+	Rarity rarity = Rarity::COMMON;
+	std::string description;
+};
+
 class Item
 {
 	std::string name = "";
 
 	Rarity rarity = Rarity::JUNK;
 
-	int atk, def, dmg;
+	int atk = 0, def = 0, dmg = 0;
 
-	unsigned int price;
+	unsigned int price = 0;
 
 	EventHandle& eventHandler;
 
@@ -29,10 +50,10 @@ protected:
 
 public:
 
-	//TODO: In default constructor set all stats to NULL
-	Item(EventHandle& eventHandler);
+	Item(EventHandle& eventHandler) : eventHandler(eventHandler) {}
 
 	//getters
+	std::string getName() const { return name; }
 	int getATK() const { return atk; }
 	int getDEF() const { return def; }
 	int getDMG() const { return dmg; }
@@ -48,19 +69,13 @@ public:
 
 class Weapon : public Item
 {
-	//Generates random name, stats, and price
 	void generateWeapon();
 
 public:
-
-	//TODO: Make default constructor generate random stats and name
 	Weapon();
 	Weapon(std::string name, int atk = 0, int dmg = 0, Rarity rarity = Rarity::UNIQUE);
 
-	//sends attack event to event handler
 	void attack();
-
-	//sends sell event to event handler
 	void sellItem();
 
 	~Weapon() = default;
@@ -68,28 +83,23 @@ public:
 
 class Armor : public Item
 {
-	Slot slot;
+	Slot slot = Slot::CHEST;
 	void generateArmor();
 public:
-
-	//need to make sure slot is assigned
 	Armor();
 	Armor(std::string name, int def = 0, Slot slot = Slot::CHEST, Rarity rarity = Rarity::UNIQUE);
 
 	void useItem();
 	void sellItem();
 
-	//getter
-	Slot getSlot() const { return slot; } //No need for a setter, this won't change
-
-	//TODO: hehehehe, this could be fun. Maybe introduce a way to choose wich armor to ablate
+	Slot getSlot() const { return slot; }
 	void ablateArmor();
 
 	~Armor() = default;
 };
 
-//TODO: Impliment some kind of effect system for consumables
 class Consumable : public Item
 {
-
+public:
+	using Item::Item;
 };

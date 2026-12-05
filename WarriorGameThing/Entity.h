@@ -10,32 +10,35 @@ class Entity
 {
 	std::string name = "";
 
-	int maxHP, maxMP, maxSP, hp, mp, sp;
+	int maxHP = 100, maxMP = 50, maxSP = 50;
+	int hp = 100, mp = 50, sp = 50;
 
 	bool alive = true;
 
 public:
 
 	Entity() = default;
-	Entity(int hp, int mp, int sp) : maxHP(hp), maxMP(mp), maxSP(sp) { refillResources(); };
-	
-	//sets hp, mp, and sp to their max
+	Entity(int hp, int mp, int sp) : maxHP(hp), maxMP(mp), maxSP(sp) { refillResources(); }
+
+	// Sets hp, mp, and sp to their max
 	void refillResources();
 
-	//should chack if alive and if hp is below zero
+	// Checks if alive and hp > 0
 	bool isALive();
 
-	//void because you can take infinite damage no check needed
 	void takeDamage(int damage);
+	void heal(int amount);
+	void restoreMP(int amount);
+	void restoreSP(int amount);
 
-	//returns bool so in game logic can deny use of skill/spell
+	// Returns bool so game logic can deny use of skill/spell/weapon
 	bool spendMP(int cost);
 	bool spendSP(int cost);
 
-	//returns wether or not specified resource is overfull
+	// Returns whether specified resource is overfull
 	bool isOverfull(resources resource) const;
 
-	//basic getters
+	// Basic getters
 	std::string getName() const { return name; }
 
 	int getMaxHP() const { return maxHP; }
@@ -45,9 +48,8 @@ public:
 	int getMP() const { return mp; }
 	int getSP() const { return sp; }
 
-	//basic setters
+	// Basic setters
 	void setName(std::string newName) { name = newName; }
 
-	~Entity() = default;
+	virtual ~Entity() = default;
 };
-

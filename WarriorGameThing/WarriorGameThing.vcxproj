@@ -141,6 +141,7 @@
   <ItemGroup>
     <ClCompile Include="Character.cpp" />
     <ClCompile Include="DisplayEngine.cpp" />
+    <ClCompile Include="Enemy.cpp" />
     <ClCompile Include="Entity.cpp" />
     <ClCompile Include="EventHandle.cpp" />
     <ClCompile Include="Game.cpp" />
@@ -153,6 +154,7 @@
     <ClInclude Include="Character.h" />
     <ClInclude Include="defenitions.h" />
     <ClInclude Include="DisplayEngine.h" />
+    <ClInclude Include="Enemy.h" />
     <ClInclude Include="Entity.h" />
     <ClInclude Include="EventHandle.h" />
     <ClInclude Include="Game.h" />

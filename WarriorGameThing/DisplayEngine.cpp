@@ -429,6 +429,110 @@ void DisplayEngine::drawLevelToGameScreen(
     drawTileGridToGameScreen(level.objects, objectLegend, tileWidth, tileHeight, true, originX, originY);
 }
 
+void DisplayEngine::drawTextToGameScreen(const std::string& text, int x, int y, WORD attributes)
+{
+    if (gameScreen.empty() || y < 0 || y >= static_cast<int>(gameScreen.height)) return;
+
+    std::wstring wtext = utf8ToWide(text);
+    int gsW = static_cast<int>(gameScreen.width);
+    size_t rowOffset = static_cast<size_t>(y) * gameScreen.width;
+
+    for (size_t i = 0; i < wtext.size(); ++i) {
+        int gx = x + static_cast<int>(i);
+        if (gx < 0) continue;
+        if (gx >= gsW) break;
+        CHAR_INFO cell{};
+        cell.Char.UnicodeChar = wtext[i];
+        cell.Attributes = attributes;
+        gameScreen.data[rowOffset + static_cast<size_t>(gx)] = cell;
+    }
+}
+
+void DisplayEngine::drawBoxToGameScreen(
+    int x, int y, int width, int height,
+    WORD borderAttr,
+    WORD fillAttr)
+{
+    if (gameScreen.empty() || width < 2 || height < 2) return;
+
+    int gsW = static_cast<int>(gameScreen.width);
+    int gsH = static_cast<int>(gameScreen.height);
+
+    for (int row = 0; row < height; ++row) {
+        int gy = y + row;
+        if (gy < 0 || gy >= gsH) continue;
+        size_t rowOffset = static_cast<size_t>(gy) * gameScreen.width;
+
+        for (int col = 0; col < width; ++col) {
+            int gx = x + col;
+            if (gx < 0 || gx >= gsW) continue;
+
+            CHAR_INFO cell{};
+            if (row == 0 && col == 0) {
+                cell.Char.UnicodeChar = L'\u2554'; // ╔
+                cell.Attributes = borderAttr;
+            }
+            else if (row == 0 && col == width - 1) {
+                cell.Char.UnicodeChar = L'\u2557'; // ╗
+                cell.Attributes = borderAttr;
+            }
+            else if (row == height - 1 && col == 0) {
+                cell.Char.UnicodeChar = L'\u255A'; // ╚
+                cell.Attributes = borderAttr;
+            }
+            else if (row == height - 1 && col == width - 1) {
+                cell.Char.UnicodeChar = L'\u255D'; // ╝
+                cell.Attributes = borderAttr;
+            }
+            else if (row == 0 || row == height - 1) {
+                cell.Char.UnicodeChar = L'\u2550'; // ═
+                cell.Attributes = borderAttr;
+            }
+            else if (col == 0 || col == width - 1) {
+                cell.Char.UnicodeChar = L'\u2551'; // ║
+                cell.Attributes = borderAttr;
+            }
+            else {
+                cell.Char.UnicodeChar = L' ';
+                cell.Attributes = fillAttr;
+            }
+            gameScreen.data[rowOffset + static_cast<size_t>(gx)] = cell;
+        }
+    }
+}
+
+void DisplayEngine::drawBarToGameScreen(
+    int x, int y, int width,
+    int current, int maxVal,
+    WORD fillAttr,
+    WORD emptyAttr)
+{
+    if (gameScreen.empty() || width <= 0 || y < 0 || y >= static_cast<int>(gameScreen.height)) return;
+
+    int clamped = (std::max)(0, (std::min)(current, (std::max)(1, maxVal)));
+    int filled = (maxVal > 0) ? (clamped * width) / maxVal : 0;
+    if (clamped > 0 && filled == 0) filled = 1;
+
+    int gsW = static_cast<int>(gameScreen.width);
+    size_t rowOffset = static_cast<size_t>(y) * gameScreen.width;
+
+    for (int i = 0; i < width; ++i) {
+        int gx = x + i;
+        if (gx < 0 || gx >= gsW) continue;
+
+        CHAR_INFO cell{};
+        if (i < filled) {
+            cell.Char.UnicodeChar = L'\u2588'; // █
+            cell.Attributes = fillAttr;
+        }
+        else {
+            cell.Char.UnicodeChar = L'\u2591'; // ░
+            cell.Attributes = emptyAttr;
+        }
+        gameScreen.data[rowOffset + static_cast<size_t>(gx)] = cell;
+    }
+}
+
 // ============================================================================
 // Asset & Level Loading
 // ============================================================================
